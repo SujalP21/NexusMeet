@@ -4,14 +4,17 @@ import { useNavigate } from 'react-router-dom';
 import HomeIcon from '@mui/icons-material/Home';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import withAuth from '../utils/withAuth';
+import { roomPath } from '../utils/rooms';
 import { BrandMark, StatusBadge } from '../components/ui/Primitives';
 import styles from '../styles/historyPage.module.css';
+import SavedRecaps from '../components/SavedRecaps';
 
 function History() {
     const { getHistoryOfUser } = useContext(AuthContext);
     const [meetings, setMeetings] = useState([])
     const [isLoading, setIsLoading] = useState(true)
     const [error, setError] = useState("")
+    const [view, setView] = useState('Rooms');
     const routeTo = useNavigate();
 
     useEffect(() => {
@@ -57,7 +60,11 @@ function History() {
                     </button>
                 </header>
 
-                {isLoading ? (
+                <div className={styles.historySwitch} role="group" aria-label="History view">
+                    {['Rooms', 'Saved recaps'].map(item => <button type="button" key={item} aria-pressed={view === item}
+                        onClick={() => setView(item)}>{item}</button>)}
+                </div>
+                {view === 'Saved recaps' ? <SavedRecaps /> : isLoading ? (
                     <section className={styles.activityList} aria-label="Loading meeting history" aria-live="polite">
                         {[0, 1, 2].map((item) => (
                             <article className={`${styles.activityCard} ${styles.skeletonCard}`} key={item}>
@@ -85,7 +92,7 @@ function History() {
                                     <h2>{meeting.meetingCode}</h2>
                                     <p>Joined {formatDate(meeting.date)}</p>
                                 </div>
-                                <button className={styles.rejoinButton} onClick={() => routeTo(`/${meeting.meetingCode}`)} type="button">
+                                <button className={styles.rejoinButton} onClick={() => routeTo(roomPath(meeting.meetingCode))} type="button">
                                     <VideocamIcon fontSize="small" />
                                     Rejoin
                                 </button>

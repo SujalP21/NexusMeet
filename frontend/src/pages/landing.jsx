@@ -1,10 +1,20 @@
-import React from 'react'
+import React, { useState } from 'react'
+import { parseRoom, roomPath, newRoom } from '../utils/rooms'
 import { Link, useNavigate } from 'react-router-dom'
 import { BrandMark } from '../components/ui/Primitives'
 import styles from '../styles/landingPage.module.css'
 
 export default function LandingPage() {
     const router = useNavigate();
+    const [code, setCode] = useState("");
+    const [error, setError] = useState("");
+    const start = () => router(roomPath(newRoom()));
+    const join = event => {
+        event.preventDefault();
+        const room = parseRoom(code);
+        if (room) router(roomPath(room));
+        else setError("Enter a valid room code or NexusMeet invite link.");
+    };
 
     return (
         <div className={styles.page}>
@@ -12,8 +22,8 @@ export default function LandingPage() {
                 <nav className={styles.nav} aria-label="Primary navigation">
                     <BrandMark className={styles.brand} />
                     <div className={styles.navActions}>
-                        <button className={styles.navGuest} onClick={() => router("/aljk23")} type="button">Join as guest</button>
-                        <button className={styles.navRegister} onClick={() => router("/auth")} type="button">Register</button>
+                        <button className={styles.navGuest} onClick={start} type="button">Start a meeting</button>
+                        <button className={styles.navRegister} onClick={() => router("/auth?mode=register")} type="button">Register</button>
                         <button className={`nm-button nm-button-primary ${styles.navLogin}`} onClick={() => router("/auth")} type="button">Login</button>
                     </div>
                 </nav>
@@ -27,9 +37,14 @@ export default function LandingPage() {
                                 NexusMeet gives teams a simple path into calls: enter with a room code, preview your setup, share your screen when needed, and return through meeting history.
                             </p>
 
+                            <form className={styles.heroActions} onSubmit={join}>
+                                <input aria-label="Room code or invite link" placeholder="Room code or invite link" className="nm-input" value={code} onChange={event => setCode(event.target.value)} required />
+                                <button className="nm-button nm-button-primary" type="submit">Join meeting</button>
+                            </form>
+                            {error && <p role="alert">{error}</p>}
                             <div className={styles.heroActions}>
                                 <Link className={`nm-button nm-button-primary ${styles.primaryAction}`} to={"/auth"}>Login to start</Link>
-                                <button className={`nm-button nm-button-secondary ${styles.secondaryAction}`} onClick={() => router("/aljk23")} type="button">Join as guest</button>
+                                <button className={`nm-button nm-button-secondary ${styles.secondaryAction}`} onClick={start} type="button">Start as guest</button>
                             </div>
                         </div>
 

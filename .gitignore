@@ -124,7 +124,10 @@ env/
 .continue/
 .codebuddy/
 .gemini/
-.github/
+.github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/checks.yml
 .kiro/
 .opencodex/
 .opencode/

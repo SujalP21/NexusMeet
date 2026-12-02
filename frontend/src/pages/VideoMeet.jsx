@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import io from "socket.io-client";
 import VideocamIcon from '@mui/icons-material/Videocam';
 import VideocamOffIcon from '@mui/icons-material/VideocamOff'
@@ -11,6 +11,12 @@ import StopScreenShareIcon from '@mui/icons-material/StopScreenShare'
 import ChatIcon from '@mui/icons-material/Chat'
 import GroupsIcon from '@mui/icons-material/Groups'
 import server from '../environment';
+import { useParams } from 'react-router-dom';
+import { roomPath } from '../utils/rooms';
+import MicLevel from '../components/MicLevel';
+import MeetingNotes, { WorkspaceHeader } from '../components/MeetingNotes';
+import { CameraPlaceholder, MediaBadges } from '../components/ParticipantMedia';
+import { AuthContext } from '../contexts/AuthContext';
 
 const server_url = server;
 
@@ -43,18 +49,45 @@ export default function VideoMeetComponent() {
     const [audio, setAudio] = useState(true);
     const [screen, setScreen] = useState(false);
     const [showModal, setModal] = useState(false);
+    const [workspaceView, setWorkspaceView] = useState('Chat');
+    const [board, setBoard] = useState(null);
+    const chatTrigger = useRef(null);
     const [screenAvailable, setScreenAvailable] = useState(false);
     const [messages, setMessages] = useState([])
     const [message, setMessage] = useState("");
     const [newMessages, setNewMessages] = useState(0);
     const [askForUsername, setAskForUsername] = useState(true);
     const [username, setUsername] = useState("");
+    const { getProfile } = useContext(AuthContext);
+    const nameTouched = useRef(false);
+    useEffect(() => {
+        if (!askForUsername || !localStorage.getItem('token')) return;
+        let active = true;
+        getProfile().then(account => {
+            if (active && !nameTouched.current) setUsername(account.name);
+        }).catch(() => {});
+        return () => { active = false; };
+    }, [askForUsername, getProfile]);
     const [videos, setVideos] = useState([])
-    const [roomCodeCopied, setRoomCodeCopied] = useState(false);
+    const { url: roomCode } = useParams();
+    const [copyStatus, setCopyStatus] = useState("");
+    const [roster, setRoster] = useState({});
+    const [showRoster, setShowRoster] = useState(false);
+    const [connectionStatus, setConnectionStatus] = useState("Connecting");
+    const [devicesReady, setDevicesReady] = useState(false);
+    const [peerMedia, setPeerMedia] = useState({});
+    const media = useMemo(() => ({ audio: devicesReady && audio, video: devicesReady && video, screen }),
+        [devicesReady, audio, video, screen]);
+    const currentMedia = useRef(media);
+    useEffect(() => {
+        currentMedia.current = media;
+        if (socketRef.current?.connected) socketRef.current.emit('media-change', media);
+    }, [media]);
+    const iceConfig = useRef(peerConfigConnections);
+    const permissionRequest = useRef(null);
 
     const setLocalPreview = useCallback((stream) => {
         localStreamRef.current = stream;
-        console.debug("local stream", stream);
         if (localVideoref.current && localVideoref.current.srcObject !== stream) {
             localVideoref.current.srcObject = stream;
         }
@@ -62,13 +95,11 @@ export default function VideoMeetComponent() {
 
     const attachLocalVideoRef = useCallback((videoElement) => {
         localVideoref.current = videoElement;
-        console.debug("video ref", localVideoref.current);
 
         if (videoElement && localStreamRef.current && videoElement.srcObject !== localStreamRef.current) {
             videoElement.srcObject = localStreamRef.current;
         }
 
-        console.debug("srcObject assigned", localVideoref.current?.srcObject);
     }, [])
 
     const ensureLocalPreviewAttached = useCallback((transitionName) => {
@@ -79,7 +110,6 @@ export default function VideoMeetComponent() {
 
         if (videoElement.srcObject !== localStream) {
             videoElement.srcObject = localStream;
-            console.debug("srcObject assigned", videoElement.srcObject);
         }
 
         if (process.env.NODE_ENV !== "production") {
@@ -146,6 +176,7 @@ export default function VideoMeetComponent() {
         const socket = socketRef.current;
         if (!socket) return;
 
+        socket.off('ice-config');
         socket.off('signal');
         socket.off('chat-message');
         socket.off('connect');
@@ -153,6 +184,8 @@ export default function VideoMeetComponent() {
         socket.off('disconnect');
         socket.off('user-left');
         socket.off('user-joined');
+        socket.off('room-media');
+        socket.off('participant-media');
         socket.disconnect();
         socketRef.current = null;
         socketConnectingRef.current = false;
@@ -160,10 +193,10 @@ export default function VideoMeetComponent() {
 
     const buildLocalStream = useCallback((videoTrackOverride) => {
         const cameraStream = cameraStreamRef.current;
-        if (!cameraStream) return null;
+        if (!cameraStream && !videoTrackOverride) return null;
 
-        const videoTrack = videoTrackOverride || cameraStream.getVideoTracks()[0];
-        const audioTracks = cameraStream.getAudioTracks();
+        const videoTrack = videoTrackOverride || cameraStream?.getVideoTracks()[0];
+        const audioTracks = cameraStream?.getAudioTracks() || [];
         const tracks = [
             ...(videoTrack ? [videoTrack] : []),
             ...audioTracks,
@@ -207,62 +240,48 @@ export default function VideoMeetComponent() {
             });
     }, [])
 
-    const getPermissions = useCallback(async () => {
+    const getPermissions = useCallback(async signal => {
         setScreenAvailable(Boolean(navigator.mediaDevices?.getDisplayMedia));
-
+        const tracks = [];
+        // A permission prompt can resolve after the lobby has unmounted.
+        const acquire = async constraints => {
+            if (signal.aborted) return;
+            const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            if (signal.aborted) stopStream(stream);
+            else tracks.push(...stream.getTracks());
+        };
+        const stopPending = () => tracks.forEach(track => track.stop());
+        signal.addEventListener("abort", stopPending);
         try {
-            let mediaStream;
-
-            try {
-                mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-            } catch {
-                const fallbackTracks = [];
-
-                try {
-                    const videoOnlyStream = await navigator.mediaDevices.getUserMedia({ video: true });
-                    fallbackTracks.push(...videoOnlyStream.getVideoTracks());
-                } catch {
-                    setVideoAvailable(false);
-                }
-
-                try {
-                    const audioOnlyStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                    fallbackTracks.push(...audioOnlyStream.getAudioTracks());
-                } catch {
-                    setAudioAvailable(false);
-                }
-
-                if (fallbackTracks.length === 0) {
-                    throw new Error("No camera or microphone tracks are available.");
-                }
-
-                mediaStream = new MediaStream(fallbackTracks);
+            try { await acquire({ video: true, audio: true }); }
+            catch {
+                try { await acquire({ video: true }); } catch { /* Optional camera */ }
+                try { await acquire({ audio: true }); } catch { /* Optional microphone */ }
             }
-
-            cameraStreamRef.current = mediaStream;
-
-            const hasVideo = mediaStream.getVideoTracks().length > 0;
-            const hasAudio = mediaStream.getAudioTracks().length > 0;
-
+            if (signal.aborted) return;
+            const stream = new MediaStream(tracks);
+            cameraStreamRef.current = stream;
+            const hasVideo = stream.getVideoTracks().length > 0;
+            const hasAudio = stream.getAudioTracks().length > 0;
             setVideoAvailable(hasVideo);
             setAudioAvailable(hasAudio);
             setVideo(hasVideo);
             videoEnabledRef.current = hasVideo;
             setAudio(hasAudio);
-
             buildLocalStream();
-            logDiagnostics("media-ready");
-        } catch (error) {
-            console.log(error);
-            setVideoAvailable(false);
-            setAudioAvailable(false);
+            setDevicesReady(true);
+        } finally {
+            signal.removeEventListener("abort", stopPending);
         }
-    }, [buildLocalStream, logDiagnostics])
+    }, [buildLocalStream, stopStream])
 
     useEffect(() => {
-        getPermissions();
+        const controller = new AbortController();
+        permissionRequest.current = controller;
+        getPermissions(controller.signal);
 
         return () => {
+            controller.abort();
             cleanupSocket();
             Object.values(connectionsRef.current).forEach((connection) => connection.close());
             connectionsRef.current = {};
@@ -280,6 +299,11 @@ export default function VideoMeetComponent() {
         const connection = connectionsRef.current[socketListId];
         if (!connection) return;
 
+        for (const kind of ["video", "audio"]) {
+            if (!connection.getTransceivers().some(item => item.receiver.track.kind === kind)) {
+                connection.addTransceiver(kind, { direction: "recvonly" });
+            }
+        }
         connection.createOffer().then((description) => {
             connection.setLocalDescription(description)
                 .then(() => {
@@ -436,7 +460,7 @@ export default function VideoMeetComponent() {
             return connectionsRef.current[socketListId];
         }
 
-        const connection = new RTCPeerConnection(peerConfigConnections);
+        const connection = new RTCPeerConnection(iceConfig.current);
         connectionsRef.current[socketListId] = connection;
         peerSendersRef.current[socketListId] = peerSendersRef.current[socketListId] || {};
 
@@ -483,20 +507,26 @@ export default function VideoMeetComponent() {
         const socket = io.connect(server_url, { secure: false })
         socketRef.current = socket;
 
+        socket.on("ice-config", iceServers => { iceConfig.current = { iceServers }; });
         socket.on('signal', gotMessageFromServer)
         socket.on('chat-message', addMessage)
+        socket.on('notes-board', setBoard);
+        socket.on('room-media', setPeerMedia);
+        socket.on('participant-media', (id, state) => setPeerMedia(current => ({ ...current, [id]: state })));
 
         socket.on('connect', () => {
             socketConnectingRef.current = false;
             socketIdRef.current = socket.id
             socket.emit('join-call', {
-                path: window.location.href,
+                roomId: roomCode,
+                media: currentMedia.current,
                 username: username.trim() || "Guest",
             })
             logDiagnostics("socket-connected");
         })
 
         socket.on('connect_error', (error) => {
+            setConnectionStatus('Reconnecting');
             socketConnectingRef.current = false;
             if (process.env.NODE_ENV !== "production") {
                 console.log(error);
@@ -504,14 +534,33 @@ export default function VideoMeetComponent() {
         })
 
         socket.on('disconnect', () => {
+            setConnectionStatus("Reconnecting");
+            setMessages([]);
+            setBoard(null);
+            setNewMessages(0);
+            setRoster({});
+            setPeerMedia({});
+            setVideos([]);
+            videoRef.current = [];
+            Object.values(connectionsRef.current).forEach(peer => peer.close());
+            connectionsRef.current = {};
+            peerSendersRef.current = {};
+            pendingSignalsRef.current = {};
+            pendingIceCandidatesRef.current = {};
             socketConnectingRef.current = false;
         })
 
         socket.on('user-left', (id) => {
+            setPeerMedia(current => {
+                const next = { ...current };
+                delete next[id];
+                return next;
+            });
             connectionsRef.current[id]?.close();
             delete connectionsRef.current[id];
             delete peerSendersRef.current[id];
             delete participantNamesRef.current[id];
+            setRoster({ ...participantNamesRef.current });
 
             setVideos((videos) => {
                 const updatedVideos = videos.filter((video) => video.socketId !== id);
@@ -522,10 +571,9 @@ export default function VideoMeetComponent() {
         })
 
         socket.on('user-joined', (id, clients, participantsBySocketId = {}) => {
-            participantNamesRef.current = {
-                ...participantNamesRef.current,
-                ...participantsBySocketId,
-            };
+            participantNamesRef.current = participantsBySocketId;
+            setRoster(participantsBySocketId);
+            setConnectionStatus("Connected");
 
             setVideos((videos) => {
                 const updatedVideos = videos.map((video) => ({
@@ -554,8 +602,6 @@ export default function VideoMeetComponent() {
                         targetSocketId: socketListId,
                         roomParticipantCount: clients.length,
                     });
-                    console.assert(socketListId !== socket.id, "Target socket id must not match socket.id");
-                    console.assert(socketListId !== socketIdRef.current, "Target socket id must not match socketIdRef.current");
                 }
 
                 if (socketListId === socket.id || socketListId === socketIdRef.current) {
@@ -578,7 +624,7 @@ export default function VideoMeetComponent() {
                 })
             }
         })
-    }, [addMessage, createPeerConnection, gotMessageFromServer, logDiagnostics, renegotiatePeer, username])
+    }, [addMessage, createPeerConnection, gotMessageFromServer, logDiagnostics, renegotiatePeer, roomCode, username])
 
     const getMedia = useCallback(() => {
         buildLocalStream();
@@ -614,7 +660,11 @@ export default function VideoMeetComponent() {
         restoringCameraRef.current = true;
         try {
             const cameraTrack = cameraStreamRef.current?.getVideoTracks()[0];
-            if (!cameraTrack) return;
+            if (!cameraTrack) {
+                setLocalPreview(cameraStreamRef.current);
+                replacePeerTrack('video', null);
+                return;
+            }
 
             cameraTrack.enabled = videoEnabledRef.current;
             buildLocalStream(cameraTrack);
@@ -623,7 +673,7 @@ export default function VideoMeetComponent() {
         } finally {
             restoringCameraRef.current = false;
         }
-    }, [buildLocalStream, logDiagnostics, replacePeerTrack])
+    }, [buildLocalStream, logDiagnostics, replacePeerTrack, setLocalPreview])
 
     const handleScreen = useCallback(async () => {
         if (!screenAvailable) return;
@@ -667,42 +717,37 @@ export default function VideoMeetComponent() {
         connectionsRef.current = {};
         peerSendersRef.current = {};
         logDiagnostics("call-ended");
-        window.location.href = "/"
+        window.location.replace(localStorage.getItem("token") ? "/home" : "/");
     }, [cleanupSocket, logDiagnostics, stopScreenStream, stopStream])
 
     const openChat = useCallback(() => {
+        setWorkspaceView('Chat');
+        setShowRoster(false);
         setModal(true);
         setNewMessages(0);
     }, [])
 
     const closeChat = useCallback(() => {
         setModal(false);
+        chatTrigger.current?.focus();
     }, [])
 
-    const roomCode = useMemo(() => {
-        const pathSegments = window.location.pathname.split("/").filter(Boolean);
-        return decodeURIComponent(pathSegments[pathSegments.length - 1] || "room");
-    }, [])
+    useEffect(() => {
+        if (!showModal) return;
+        const closeOnEscape = e => { if (e.key === 'Escape') closeChat(); };
+        window.addEventListener('keydown', closeOnEscape);
+        return () => window.removeEventListener('keydown', closeOnEscape);
+    }, [showModal, closeChat]);
 
-    const copyRoomCode = useCallback(() => {
-        const markCopied = () => {
-            setRoomCodeCopied(true);
-            window.setTimeout(() => setRoomCodeCopied(false), 1800);
-        };
-
-        if (!navigator.clipboard?.writeText) {
-            markCopied();
-            return;
+    const copyInvite = async link => {
+        const value = link ? window.location.origin + roomPath(roomCode) : roomCode;
+        try {
+            await navigator.clipboard.writeText(value);
+            setCopyStatus(link ? "Invite link copied" : "Room code copied");
+        } catch {
+            setCopyStatus("Copy manually: " + value);
         }
-
-        navigator.clipboard.writeText(roomCode)
-            .then(markCopied)
-            .catch((error) => {
-                if (process.env.NODE_ENV !== "production") {
-                    console.log(error);
-                }
-            });
-    }, [roomCode])
+    };
 
     const handleMessage = useCallback((e) => {
         setMessage(e.target.value);
@@ -710,20 +755,28 @@ export default function VideoMeetComponent() {
 
     const sendMessage = useCallback(() => {
         const trimmedMessage = message.trim();
-        if (!trimmedMessage) return;
+        if (!trimmedMessage || !socketRef.current?.connected) return;
 
         socketRef.current?.emit('chat-message', trimmedMessage, username)
         setMessage("");
     }, [message, username])
 
     const connect = useCallback(() => {
+        if (!devicesReady) {
+            permissionRequest.current?.abort();
+            setVideo(false);
+            setAudio(false);
+            setVideoAvailable(false);
+            setAudioAvailable(false);
+        }
         setAskForUsername(false);
         getMedia();
-    }, [getMedia])
+    }, [devicesReady, getMedia])
 
-    const participantCount = videos.length + 1;
+    const remoteMembers = Object.entries(roster).filter(([id]) => id !== socketIdRef.current);
+    const participantCount = remoteMembers.length + 1;
     const gridSize = participantCount > 4 ? "many" : `${participantCount}`;
-    const isWaitingForOthers = videos.length === 0;
+    const isWaitingForOthers = remoteMembers.length === 0;
     const participantLabel = useMemo(() => (
         `${participantCount} participant${participantCount === 1 ? "" : "s"}`
     ), [participantCount])
@@ -753,18 +806,26 @@ export default function VideoMeetComponent() {
                             <input
                                 id="display-name"
                                 value={username}
-                                onChange={e => setUsername(e.target.value)}
+                                maxLength={80}
+                                onChange={e => { nameTouched.current = true; setUsername(e.target.value); }}
                                 placeholder="Your name"
                             />
                         </label>
 
+                        <div className={styles.deviceChecks}>
+                            <button type="button" disabled={!devicesReady || !audioAvailable} aria-pressed={audio} onClick={handleAudio}>{audio && devicesReady ? "Mute microphone" : "Enable microphone"}</button>
+                            <button type="button" disabled={!devicesReady || !videoAvailable} aria-pressed={video} onClick={handleVideo}>{video && devicesReady ? "Turn camera off" : "Turn camera on"}</button>
+                            {devicesReady && audioAvailable && <MicLevel stream={cameraStreamRef.current} enabled={audio} />}
+                            {devicesReady && !videoAvailable && <span>Camera unavailable. You can join without video.</span>}
+                        </div>
                         <button className={styles.primaryAction} onClick={connect} type="button">
-                            Connect
+                            {devicesReady ? 'Connect' : 'Join without devices'}
                         </button>
                     </div>
 
                     <div className={styles.lobbyPreview}>
                         <video ref={attachLocalVideoRef} autoPlay muted playsInline></video>
+                        {devicesReady && !video && <CameraPlaceholder name={username || 'You'} />}
                         <div className={styles.tileOverlay}>
                             <span>{username || "Preview"}</span>
                             <span>Local camera</span>
@@ -772,14 +833,14 @@ export default function VideoMeetComponent() {
                     </div>
                 </section> :
 
-                <section className={styles.meetVideoContainer} data-chat-open={showModal}>
+                <section className={styles.meetVideoContainer} data-chat-open={showModal || showRoster}>
                     <div className={styles.meetingContent}>
                         <div className={styles.meetingTopBar}>
                             <div className={styles.meetingHeaderCluster}>
                                 <div className={styles.meetingTitleRow}>
                                     <h1>NexusMeet Room</h1>
                                     <div className={styles.roomMeta}>
-                                        <span className={styles.liveBadge}>Live</span>
+                                        <span role="status" className={connectionStatus === "Connected" ? styles.liveBadge : styles.metaChip}>{connectionStatus}</span>
                                         <span className={styles.metaChip}>{participantLabel}</span>
                                         <span className={styles.metaChip}>Room {roomCode}</span>
                                         {screen ? <span className={`${styles.metaChip} ${styles.metaChipActive}`}>Presenting</span> : null}
@@ -791,16 +852,13 @@ export default function VideoMeetComponent() {
                         <div className={`${styles.videoGrid} ${styles[`videoGrid${gridSize}`]} ${isWaitingForOthers ? styles.videoGridWaiting : ""}`}>
                             <article className={`${styles.videoTile} ${styles.activeTile}`}>
                                 <video className={styles.tileVideo} ref={attachLocalVideoRef} autoPlay muted playsInline></video>
+                                {!media.video && !media.screen && <CameraPlaceholder name={username || 'You'} />}
                                 <div className={styles.tileOverlay}>
                                     <div className={styles.tileNameStrip}>
                                         <span className={styles.tileIdentity}>{username || "You"}</span>
                                         <span>{screen ? "Presenting" : "You"}</span>
                                     </div>
-                                    <div className={styles.tileStatusRow} aria-label="Your media status">
-                                        <span className={audio === true ? styles.tileStatusOn : styles.tileStatusOff}>{audio === true ? "Mic on" : "Mic muted"}</span>
-                                        <span className={video === true ? styles.tileStatusOn : styles.tileStatusOff}>{video === true ? "Camera on" : "Camera off"}</span>
-                                        {screen === true ? <span className={styles.tileStatusOn}>Presenting</span> : null}
-                                    </div>
+                                    <MediaBadges media={media} label="Your media status" />
                                 </div>
                             </article>
 
@@ -810,17 +868,16 @@ export default function VideoMeetComponent() {
                                     <p>Share this room code with others to start collaborating. Participants will appear here as they join.</p>
                                     <div className={styles.roomCodeCard}>
                                         <span>{roomCode}</span>
-                                        <button type="button" onClick={copyRoomCode}>
-                                            {roomCodeCopied ? "Copied" : "Copy code"}
-                                        </button>
+                                        <button type="button" onClick={() => copyInvite(false)}>Copy code</button>
+                                        <button type="button" onClick={() => copyInvite(true)}>Copy invite link</button>
+                                        <small role="status">{copyStatus}</small>
                                     </div>
                                 </div>
                             ) : null}
 
-                            {videos.map((video, index) => {
-                                const remoteTracks = video.stream?.getTracks?.() || [];
-                                const remoteHasAudio = remoteTracks.some((track) => track.kind === "audio" && track.readyState === "live" && track.enabled !== false);
-                                const remoteHasVideo = remoteTracks.some((track) => track.kind === "video" && track.readyState === "live" && track.enabled !== false);
+                            {remoteMembers.map(([id, name], index) => {
+                                const video = videos.find(item => item.socketId === id) || { socketId: id, name };
+                                const status = peerMedia[id];
 
                                 return (
                                     <article className={styles.videoTile} key={video.socketId}>
@@ -843,15 +900,13 @@ export default function VideoMeetComponent() {
                                             playsInline
                                         >
                                         </video>
+                                        {status && !status.video && !status.screen && <CameraPlaceholder name={name} />}
                                         <div className={styles.tileOverlay}>
                                             <div className={styles.tileNameStrip}>
                                                 <span className={styles.tileIdentity}>{video.name || `Participant ${index + 1}`}</span>
-                                                <span>Remote participant</span>
+                                                <span>Participant</span>
                                             </div>
-                                            <div className={styles.tileStatusRow} aria-label="Participant media status">
-                                                <span className={remoteHasAudio ? styles.tileStatusOn : styles.tileStatusOff}>{remoteHasAudio ? "Mic on" : "Mic muted"}</span>
-                                                <span className={remoteHasVideo ? styles.tileStatusOn : styles.tileStatusOff}>{remoteHasVideo ? "Camera on" : "Camera off"}</span>
-                                            </div>
+                                            <MediaBadges media={status} label="Participant media status" />
                                         </div>
                                     </article>
                                 )
@@ -875,13 +930,13 @@ export default function VideoMeetComponent() {
                                     <span>Share</span>
                                 </button> : null}
 
-                            <button className={styles.controlButton} onClick={openChat} type="button" aria-label="Open chat">
+                            <button ref={chatTrigger} className={styles.controlButton} onClick={openChat} type="button" aria-label="Open chat" title="Chat and shared notes" aria-expanded={showModal}>
                                 <ChatIcon />
-                                <span>Chat</span>
+                                <span>Chat &amp; notes</span>
                                 {newMessages > 0 ? <strong>{newMessages}</strong> : null}
                             </button>
 
-                            <button className={styles.controlButton} type="button" aria-label="Participants">
+                            <button className={styles.controlButton} type="button" aria-label="Participants" aria-expanded={showRoster} onClick={() => { setModal(false); setShowRoster(!showRoster); }}>
                                 <GroupsIcon />
                                 <span>{participantCount}</span>
                             </button>
@@ -891,17 +946,23 @@ export default function VideoMeetComponent() {
                                 <span>Leave</span>
                             </button>
                         </div>
-                    </div>
 
-                    {showModal ? <aside className={styles.chatRoom} aria-label="Meeting chat">
+                    {showRoster && !showModal && <aside className={styles.chatRoom} aria-label="Participants">
+                        <div className={styles.chatHeader}><h2>Participants</h2><button className={styles.panelButton} onClick={() => setShowRoster(false)}>Close</button></div>
+                        <ul className={styles.memberList}>
+                            <li><span>{username || "Guest"} (you)</span><MediaBadges media={media} label="Your controls" /></li>
+                            {remoteMembers.map(([id, name]) => <li key={id}><span>{name}</span><MediaBadges media={peerMedia[id]} label={name + ' controls'} /></li>)}
+                        </ul>
+                        <div className={styles.roomCodeCard}>
+                            <button type="button" onClick={() => copyInvite(true)}>Copy invite link</button>
+                            <small role="status">{copyStatus}</small>
+                        </div>
+                    </aside>}
+                    <MeetingNotes visible={showModal && workspaceView === 'Notes'} board={board} socket={socketRef.current}
+                        onView={setWorkspaceView} onClose={closeChat} />
+                    {showModal && workspaceView === 'Chat' ? <aside className={styles.chatRoom} aria-label="Meeting chat">
                         <div className={styles.chatContainer}>
-                            <div className={styles.chatHeader}>
-                                <div>
-                                    <h2>Chat</h2>
-                                    <p>{messages.length} message{messages.length === 1 ? "" : "s"}</p>
-                                </div>
-                                <button className={styles.panelButton} onClick={closeChat} type="button">Close</button>
-                            </div>
+                            <WorkspaceHeader view="Chat" onView={setWorkspaceView} onClose={closeChat} />
 
                             <div className={styles.chattingDisplay}>
                                 {messages.length !== 0 ? messages.map((item, index) => (
@@ -916,6 +977,7 @@ export default function VideoMeetComponent() {
                                 <label className={styles.chatInputLabel} htmlFor="meeting-chat">Message</label>
                                 <input
                                     id="meeting-chat"
+                                    maxLength={4000}
                                     value={message}
                                     onChange={handleMessage}
                                     onKeyDown={(event) => {
@@ -929,6 +991,7 @@ export default function VideoMeetComponent() {
                             </div>
                         </div>
                     </aside> : null}
+                    </div>
                 </section>
             }
         </main>

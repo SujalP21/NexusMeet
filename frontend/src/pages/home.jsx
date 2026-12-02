@@ -1,15 +1,17 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react'
 import withAuth from '../utils/withAuth'
-import { useNavigate } from 'react-router-dom'
+import { newRoom, parseRoom, roomPath } from '../utils/rooms'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import RestoreIcon from '@mui/icons-material/Restore';
-import LogoutIcon from '@mui/icons-material/Logout';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import { AuthContext } from '../contexts/AuthContext';
-import { BrandMark, ButtonLink, Field, StatusBadge } from '../components/ui/Primitives';
+import { BrandMark, ButtonLink, Field } from '../components/ui/Primitives';
 import styles from '../styles/homeDashboard.module.css';
+import AccountMenu from '../components/AccountMenu';
 
 function HomeComponent() {
     const navigate = useNavigate();
+    const location = useLocation();
     const [meetingCode, setMeetingCode] = useState("");
     const [joinError, setJoinError] = useState("");
     const [meetings, setMeetings] = useState([]);
@@ -46,15 +48,16 @@ function HomeComponent() {
         }
     }, [getHistoryOfUser])
 
-    const recentRooms = useMemo(() => (
-        [...meetings]
-            .sort((first, second) => new Date(second.date || 0) - new Date(first.date || 0))
-            .slice(0, 3)
-    ), [meetings])
-
-    const lastRoom = recentRooms[0];
-
     const getMeetingCode = (meeting) => meeting?.meetingCode || meeting?.meeting_code || "";
+    const recentRooms = useMemo(() => {
+        const seen = new Set();
+        return [...meetings].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).filter(room => {
+            const code = getMeetingCode(room);
+            if (!code || seen.has(code)) return false;
+            seen.add(code);
+            return true;
+        }).slice(0, 3);
+    }, [meetings]);
 
     const formatDate = (dateString) => {
         if (!dateString) return "Recently joined";
@@ -65,23 +68,28 @@ function HomeComponent() {
         }).format(new Date(dateString));
     }
 
-    const handleJoinVideoCall = async () => {
-        const trimmedCode = meetingCode.trim();
+    const enterRoom = (code) => {
+        addToUserHistory(code).catch(() => console.warn('Meeting history could not be saved.'));
+        navigate(roomPath(code));
+    }
+
+    const handleJoinVideoCall = () => {
+        const trimmedCode = parseRoom(meetingCode);
         if (!trimmedCode) {
             setJoinError("Enter a meeting code to continue.");
             return;
         }
 
         setJoinError("");
-        await addToUserHistory(trimmedCode);
-        navigate(`/${trimmedCode}`);
+        enterRoom(trimmedCode);
     }
 
     const handleRejoin = (code) => {
         if (!code) return;
-        navigate(`/${code}`);
+        navigate(roomPath(code));
     }
 
+    if (location.hash === '#profile') return <Navigate replace to="/account/profile" />;
     return (
         <main className={styles.page}>
             <div className={`nm-shell ${styles.shell}`}>
@@ -89,86 +97,50 @@ function HomeComponent() {
                     <BrandMark className={styles.brand} />
 
                     <div className={styles.navActions}>
-                        <button className={styles.navButton} onClick={() => navigate("/history")} type="button">
+                        <Link className={styles.navButton} to="/history">
                             <RestoreIcon fontSize="small" />
                             History
-                        </button>
-
-                        <button className={`${styles.navButton} ${styles.logoutButton}`} onClick={() => {
-                            localStorage.removeItem("token")
-                            navigate("/auth")
-                        }} type="button">
-                            <LogoutIcon fontSize="small" />
-                            Logout
-                        </button>
+                        </Link>
+                        <AccountMenu />
                     </div>
                 </nav>
 
+                <header className={styles.intro}>
+                    <h1 id="dashboard-title">Meetings</h1>
+                    <ButtonLink className={styles.startButton} onClick={() => enterRoom(newRoom())}>
+                        <VideocamIcon fontSize="small" />Start a meeting
+                    </ButtonLink>
+                </header>
                 <section className={styles.dashboard} aria-labelledby="dashboard-title">
                     <div className={styles.primaryColumn}>
-                        <div className={styles.intro}>
-                            <span className={styles.kicker}>Meeting hub</span>
-                            <h1 id="dashboard-title">Your rooms are ready.</h1>
-                            <p>Join by code, or pick up from a recent room.</p>
-                        </div>
-
                         <section className={styles.joinPanel} aria-labelledby="join-title">
                             <div className={styles.joinHeader}>
-                                <div>
-                                    <StatusBadge tone="live">Ready to join</StatusBadge>
-                                    <h2 id="join-title">Join a meeting</h2>
-                                </div>
-                                <span>Room code</span>
+                                <h2 id="join-title">Join a meeting</h2>
                             </div>
 
-                            <div className={styles.joinForm}>
+                            <form className={styles.joinForm} onSubmit={e => { e.preventDefault(); handleJoinVideoCall(); }}>
                                 <Field
                                     id="meeting-code"
                                     label="Meeting code"
-                                    caption="Paste the code or room slug shared by your teammate."
                                     value={meetingCode}
                                     placeholder="team-sync-124"
-                                    aria-describedby={joinError ? "meeting-code-error" : undefined}
-                                    onChange={e => setMeetingCode(e.target.value)}
-                                    onKeyDown={e => {
-                                        if (e.key === "Enter") {
-                                            handleJoinVideoCall();
-                                        }
-                                    }}
+                                    aria-describedby={joinError ? "meeting-code-error" : "meeting-code-hint"}
+                                    aria-invalid={Boolean(joinError)}
+                                    onChange={e => { setMeetingCode(e.target.value); setJoinError(''); }}
                                 />
-                                <ButtonLink className={styles.joinButton} onClick={handleJoinVideoCall}>Join room</ButtonLink>
-                            </div>
+                                <ButtonLink className={styles.joinButton} type="submit">Join room</ButtonLink>
+                                <p id="meeting-code-hint" className={styles.joinHint}>Use the code or invite link shared with you.</p>
+                            </form>
 
                             {joinError ? <p className={styles.errorMessage} id="meeting-code-error" role="alert">{joinError}</p> : null}
                         </section>
 
-                        <section className={styles.lastRoomPanel} aria-labelledby="last-room-title">
-                            <div>
-                                <span className={styles.panelLabel}>Quick return</span>
-                                <h2 id="last-room-title">{lastRoom ? "Last joined room" : "No recent rooms yet"}</h2>
-                                <p>{lastRoom ? "The fastest route back into your latest room." : "Join a room once and it will appear here for a faster return."}</p>
-                            </div>
-
-                            {lastRoom ? (
-                                <button className={styles.rejoinButton} onClick={() => handleRejoin(getMeetingCode(lastRoom))} type="button">
-                                    <VideocamIcon fontSize="small" />
-                                    Rejoin {getMeetingCode(lastRoom)}
-                                </button>
-                            ) : (
-                                <button className={styles.secondaryButton} onClick={() => navigate("/history")} type="button">
-                                    Open history
-                                </button>
-                            )}
-                        </section>
                     </div>
 
-                    <aside className={styles.sideColumn} aria-label="Recent rooms and account continuity">
+                    <aside className={styles.sideColumn} aria-label="Meeting activity">
                         <section className={styles.recentPanel} aria-labelledby="recent-title">
                             <div className={styles.panelHeader}>
-                                <div>
-                                    <span className={styles.panelLabel}>Recent rooms</span>
-                                    <h2 id="recent-title">Pick up where you left off</h2>
-                                </div>
+                                <h2 id="recent-title">Recent rooms</h2>
                                 <button className={styles.textButton} onClick={() => navigate("/history")} type="button">View all</button>
                             </div>
 
@@ -199,22 +171,11 @@ function HomeComponent() {
                                 </div>
                             ) : (
                                 <div className={styles.emptyState}>
-                                    <span>Your recent rooms will live here</span>
-                                    <p>Use the join form to enter a room. NexusMeet will keep the trail available for later.</p>
+                                    <span>No recent rooms yet</span>
                                 </div>
                             )}
                         </section>
 
-                        <section className={styles.readinessPanel} aria-labelledby="readiness-title">
-                            <span className={styles.panelLabel}>Room flow</span>
-                            <h2 id="readiness-title">Code, lobby, meeting.</h2>
-                            <p>Enter a room code here. Confirm camera and name in the lobby, then step into the call.</p>
-                            <div className={styles.readinessSteps} aria-hidden="true">
-                                <span>Code</span>
-                                <span>Lobby</span>
-                                <span>Room</span>
-                            </div>
-                        </section>
                     </aside>
                 </section>
             </div>

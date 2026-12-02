@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AuthContext } from '../contexts/AuthContext';
 import { BrandMark, ButtonLink, Field, StatusBadge } from '../components/ui/Primitives';
 import styles from '../styles/authPage.module.css';
@@ -9,7 +10,8 @@ export default function Authentication() {
     const [name, setName] = React.useState("");
     const [error, setError] = React.useState("");
     const [message, setMessage] = React.useState("");
-    const [formState, setFormState] = React.useState(0);
+    const [params] = useSearchParams();
+    const [formState, setFormState] = React.useState(params.get("mode") === "register" ? 1 : 0);
 
     const { handleRegister, handleLogin } = React.useContext(AuthContext);
 
@@ -31,7 +33,11 @@ export default function Authentication() {
                 setName("");
             }
         } catch (err) {
-            const nextMessage = err?.response?.data?.message || "Authentication failed. Please try again.";
+            const nextMessage = err?.response?.data?.message || (
+                !err?.response || err.response.status === 404
+                    ? "The account service could not be reached. Please try again shortly."
+                    : "The account service could not complete your request. Please try again."
+            );
             setError(nextMessage);
         }
     }

@@ -282,6 +282,27 @@
     object-fit: cover;
 }
 
+.cameraPlaceholder {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding-bottom: 56px;
+    background: #182837;
+    color: #def9ef;
+    pointer-events: none;
+}
+.cameraPlaceholder span {
+    display: grid;
+    place-items: center;
+    height: min(66px, 75%);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #295347;
+    font-size: 24px;
+    font-weight: 600;
+}
+
 .tileOverlay {
     position: absolute;
     right: var(--nm-space-3);
@@ -499,6 +520,33 @@
     grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
+.viewSwitch, .noteActions, .noteMeta, .notesHeading { display: flex; align-items: center; gap: 8px; }
+.viewSwitch { padding: 2px; border-radius: 8px; background: #e6ebf1; }
+.viewSwitch button, .closePanel, .saveRecap {
+    min-height: 44px; border: 0; border-radius: 6px; background: transparent; color: var(--nm-ink-soft); cursor: pointer;
+}
+.viewSwitch button { padding: 0 16px; font-weight: 600; }
+.viewSwitch button[aria-pressed="true"] { background: white; color: #134ba9; box-shadow: 0 1px 3px #23344a24; }
+.closePanel, .saveRecap { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.closePanel { min-width: 44px; }
+.closePanel:hover, .saveRecap:hover { background: var(--nm-panel); }
+.notesHeading h2 { font-size: 17px; }
+.noteRow { border-left: 3px solid #768ba2; padding-left: 10px; min-width: 0; }
+.noteRow[data-kind="decision"] { border-color: #218263; }
+.noteRow[data-kind="next"] { border-color: #b77716; }
+.noteRow p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.noteMeta { justify-content: space-between; }
+.noteMeta small, .noteComposer small { color: #49586a; overflow-wrap: anywhere; }
+.noteMeta select, .noteActions select {
+    max-width: 100%; min-height: 44px; border: 0; background: transparent; color: var(--nm-ink-soft); font-size: 14px; cursor: pointer;
+}
+.noteComposer { display: grid; gap: 6px; padding: 12px; border-top: 1px solid var(--nm-border); background: white; border-radius: 0 0 8px 8px; }
+.noteComposer textarea { resize: none; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--nm-border); border-radius: 6px; }
+.noteComposer small:empty { display: none; }
+.noteActions { justify-content: space-between; }
+.saveRecap { color: #164f9a; border-top: 1px solid var(--nm-border); }
+.noteComposer button:disabled { cursor: default; opacity: .65; }
+
 .chatHeader {
     display: flex;
     align-items: flex-start;
@@ -699,6 +747,36 @@
     background: rgba(239, 68, 68, 0.2);
 }
 
+.deviceChecks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.deviceChecks button {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--nm-border);
+    border-radius: var(--nm-radius-md);
+    cursor: pointer;
+}
+
+.memberList {
+    padding: 16px 32px;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+    max-height: calc(100% - 80px);
+}
+
+.memberList li { display: grid; gap: 4px; padding: 8px 0; }
+.memberList .tileStatusRow { justify-content: flex-start; }
+.memberList .tileStatusOn { color: #185a3c; }
+.memberList .tileStatusOff { color: #862828; }
+@media (max-width: 720px) {
+    .cameraPlaceholder { padding-bottom: 76px; }
+}
+
 @media (min-width: 1300px) {
     .videoGridmany {
         grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -712,17 +790,23 @@
 
     .meetVideoContainer[data-chat-open="true"] .meetingContent {
         padding-right: 0;
+        height: calc(100dvh - 32px);
+        grid-template-rows: auto minmax(0, 1fr) min(60dvh, 60%) auto;
     }
 
-    .chatRoom {
-        top: auto;
-        left: var(--nm-space-4);
-        right: var(--nm-space-4);
-        bottom: calc(var(--nm-space-4) + 80px);
-        width: auto;
-        height: min(420px, 62vh);
-        max-height: calc(100vh - 148px);
+    .meetVideoContainer[data-chat-open="true"] .chatRoom {
+        position: static;
+        height: auto;
+        max-height: none;
+        min-height: 0;
+        overflow: hidden;
+        width: 100%;
+        grid-row: 3;
     }
+
+    .meetVideoContainer[data-chat-open="true"] .buttonContainers { grid-row: 4; }
+    .meetVideoContainer[data-chat-open="true"] .videoGrid { align-content: start; }
+    .messageItem { min-width: 0; overflow-wrap: anywhere; }
 
     .roomCodeCard button,
     .chatRoom .panelButton {
@@ -821,28 +905,27 @@
     }
 
     .controlButton {
-        min-width: 0;
+        min-width: 44px;
         min-height: 48px;
-        flex: 1 1 calc(33.333% - var(--nm-space-2));
+        flex: 1 0 44px;
         padding: 0 var(--nm-space-2);
     }
 
     .buttonContainers {
+        gap: 4px;
         width: 100%;
         max-width: 100%;
         border-radius: 24px;
     }
 
-    .meetVideoContainer[data-chat-open="true"] .videoGrid {
-        padding-bottom: 0;
+    .meetVideoContainer[data-chat-open="true"] .meetingContent {
+        height: calc(100dvh - 24px);
+        grid-template-rows: 0 minmax(0, 1fr) min(77dvh, calc(100% - 150px)) auto;
     }
+    .meetVideoContainer[data-chat-open="true"] .meetingTopBar { display: none; }
+    .meetVideoContainer[data-chat-open="true"] .videoGrid { grid-row: 2; }
 
     .chatRoom {
-        right: var(--nm-space-3);
-        bottom: calc(var(--nm-space-3) + 84px);
-        left: var(--nm-space-3);
-        height: min(82vh, calc(100vh - 120px));
-        max-height: calc(100vh - 120px);
         border-radius: var(--nm-radius-lg) var(--nm-radius-lg) var(--nm-radius-md) var(--nm-radius-md);
     }
 
@@ -853,8 +936,11 @@
     }
 
     .chattingArea {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr) auto;
     }
+
+    .controlButton span { display: none; }
+    .chattingArea input { min-width: 0; }
 
     .sendButton {
         min-height: 44px;
@@ -865,4 +951,12 @@
         flex-direction: column;
         gap: var(--nm-space-1);
     }
+}
+
+@media (max-width: 900px) and (max-height: 600px) {
+    .meetVideoContainer[data-chat-open="true"] .meetingContent { grid-template-rows: 0 minmax(0, 1fr) minmax(0, 6fr) auto; }
+    .meetVideoContainer[data-chat-open="true"] .meetingTopBar { display: none; }
+    .meetVideoContainer[data-chat-open="true"] .videoGrid { grid-row: 2; }
+    .chatContainer { overflow-y: auto; grid-template-rows: auto minmax(44px, 1fr) auto; }
+    .noteComposer { gap: 2px; padding: 6px 10px; }
 }

@@ -3,8 +3,7 @@ dotenv.config();
 
 import express from "express";
 import { createServer } from "node:http";
-
-import { Server } from "socket.io";
+import { fileURLToPath } from "node:url";
 
 import mongoose from "mongoose";
 import { connectToSocket } from "./controllers/socketManager.js";
@@ -23,12 +22,19 @@ app.use(express.urlencoded({ limit: "40kb", extended: true }));
 
 app.use("/api/v1/users", userRoutes);
 
+const localPreview = process.argv.includes("--preview");
+if (localPreview) {
+    const build = fileURLToPath(new URL("../../frontend/build/", import.meta.url));
+    app.use(express.static(build));
+    app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => res.sendFile("index.html", { root: build }));
+}
+
 const start = async () => {
     const connectionDb = await mongoose.connect(process.env.MONGO_URI);
 
     console.log(`MONGO Connected DB HOst: ${connectionDb.connection.host}`)
-    server.listen(app.get("port"), () => {
-        console.log("LISTENIN ON PORT 8000")
+    server.listen(localPreview ? 8000 : app.get("port"), localPreview ? "127.0.0.1" : undefined, () => {
+        console.log("NexusMeet listening on port", server.address().port)
     });
 
 

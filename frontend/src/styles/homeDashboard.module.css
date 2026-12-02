@@ -14,6 +14,7 @@
 
 .nav {
     display: flex;
+    border-bottom: 1px solid var(--nm-surface-border-soft);
     align-items: center;
     justify-content: space-between;
     gap: var(--nm-space-4);
@@ -22,6 +23,7 @@
 
 .brand {
     color: #ffffff;
+    text-decoration: none;
 }
 
 .brand :global(.nm-brand-mark) {
@@ -37,6 +39,8 @@
     justify-content: flex-end;
     gap: var(--nm-space-2);
 }
+
+.navButton { text-decoration: none; }
 
 .navButton,
 .secondaryButton,
@@ -96,22 +100,24 @@
 .dashboard {
     display: grid;
     grid-template-columns: minmax(0, 0.98fr) minmax(360px, 0.74fr);
-    gap: clamp(20px, 4vw, 44px);
+    gap: var(--nm-space-5);
     padding: var(--nm-space-2) 0 var(--nm-space-10);
 }
 
 .primaryColumn,
 .sideColumn {
+    min-width: 0;
     display: grid;
     align-content: flex-start;
     gap: var(--nm-space-4);
 }
 
 .intro {
-    display: grid;
-    gap: var(--nm-space-2);
-    max-width: 560px;
-    padding: var(--nm-space-1) 0 var(--nm-space-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nm-space-4);
+    padding: var(--nm-space-4) 0 var(--nm-space-5);
 }
 
 .kicker,
@@ -122,10 +128,15 @@
     line-height: 16px;
 }
 
+.startButton {
+    justify-self: start;
+    min-height: 48px;
+}
+
 .intro h1 {
     max-width: 520px;
     color: #ffffff;
-    font-size: clamp(28px, 3.8vw, 42px);
+    font-size: 36px;
     font-weight: 650;
     line-height: 1.12;
     letter-spacing: 0;
@@ -133,7 +144,7 @@
 
 .intro p,
 .lastRoomPanel p,
-.readinessPanel p,
+.profilePanel p,
 .emptyState p {
     color: var(--nm-text-soft-dark);
     font-size: 14px;
@@ -143,7 +154,7 @@
 .joinPanel,
 .lastRoomPanel,
 .recentPanel,
-.readinessPanel {
+.profilePanel {
     border: 1px solid var(--nm-surface-border-soft);
     border-radius: var(--nm-radius-lg);
     background:
@@ -160,7 +171,7 @@
         linear-gradient(180deg, rgba(34, 197, 94, 0.08), rgba(255, 255, 255, 0.04)),
         var(--nm-surface-dark-strong);
     box-shadow: var(--nm-surface-shadow-strong), 0 0 0 1px rgba(34, 197, 94, 0.06);
-    padding: var(--nm-space-7);
+    padding: var(--nm-space-5);
 }
 
 .joinHeader,
@@ -174,7 +185,7 @@
 .joinHeader h2,
 .lastRoomPanel h2,
 .panelHeader h2,
-.readinessPanel h2 {
+.profilePanel h2 {
     margin-top: var(--nm-space-1);
     color: #ffffff;
     font-size: 20px;
@@ -201,14 +212,16 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: end;
-    gap: var(--nm-space-4);
+    gap: var(--nm-space-2) var(--nm-space-4);
 }
 
 .joinForm :global(.nm-label) {
     color: rgba(255, 255, 255, 0.9);
 }
 
-.joinForm :global(.nm-caption) {
+.joinHint {
+    grid-column: 1 / -1;
+    font-size: 13px;
     color: rgba(226, 232, 240, 0.62);
 }
 
@@ -241,7 +254,7 @@
 
 .lastRoomPanel,
 .recentPanel,
-.readinessPanel {
+.profilePanel {
     display: grid;
     gap: var(--nm-space-3);
     padding: var(--nm-space-5);
@@ -261,7 +274,7 @@
     border-color: var(--nm-live-border);
     background: var(--nm-live-bg);
     color: var(--nm-live-text);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .secondaryButton {
@@ -342,32 +355,37 @@
     line-height: 20px;
 }
 
-.readinessSteps {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--nm-space-2);
-}
-
-.readinessSteps span {
-    border: 1px solid var(--nm-chip-border);
-    border-radius: var(--nm-radius-pill);
-    background: var(--nm-chip-bg);
-    color: var(--nm-chip-color);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 16px;
-    padding: var(--nm-space-2) var(--nm-space-3);
-    text-align: center;
-}
+.accountMenu { position: relative; min-width: 0; }
+.accountTrigger { display: flex; align-items: center; gap: 8px; min-height: 44px; max-width: 220px; padding: 4px 8px; color: white; background: transparent; border: 1px solid var(--nm-control-border); border-radius: 8px; cursor: pointer; }
+.accountTrigger:hover, .accountTrigger[aria-expanded="true"] { background: var(--nm-control-bg-hover); }
+.accountName { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.avatar, .profileAvatar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #254b43; color: #d1f6e7; font-weight: 650; }
+.accountActions:not([hidden]) { display: grid; }
+.accountActions { position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; min-width: 176px; padding: 4px; background: #202735; border: 1px solid var(--nm-control-border); border-radius: 8px; box-shadow: 0 8px 24px #0004; }
+.accountActions :is(a,button) { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 44px; background: transparent; border: 0; border-radius: 4px; color: white; cursor: pointer; text-decoration: none; }
+.accountActions :is(a,button):hover { background: var(--nm-control-bg-hover); }
+.settings { max-width: 640px; margin: 0 auto; padding: 36px 0; }
+.settings h1 { margin: 4px 0 24px; font-size: 32px; line-height: 1.15; }
+.settings p { color: var(--nm-text-soft-dark); }
+.identity { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 14px; overflow-wrap: anywhere; padding-bottom: 24px; border-bottom: 1px solid var(--nm-control-border); }
+.profileAvatar { width: 56px; height: 56px; font-size: 20px; }
+.profileForm { display: grid; gap: 8px; }
+.profileForm label { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-top: 24px; }
+.profileForm p { font-size: 14px; }
+.profileForm input[readonly] { color: var(--nm-text-soft-dark); background: transparent; }
+.settingsActions { display: flex; gap: 10px; margin: 16px 0; }
+.profileForm input { min-width: 0; min-height: 44px; background: var(--nm-control-bg); color: white; border: 1px solid var(--nm-control-border); border-radius: 6px; padding: 0 12px; }
+.profileForm > div { display: flex; gap: 8px; }
+.profileForm button, .navButton, .textButton, .roomItem button { min-height: 44px; }
+.profileForm button:disabled { opacity: .55; }
+.lastRoomPanel { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+.lastRoomPanel button { min-width: 0; }
 
 @media (max-width: 980px) {
     .dashboard {
         grid-template-columns: 1fr;
     }
 
-    .sideColumn {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
 }
 
 @media (max-width: 720px) {
@@ -376,12 +394,10 @@
     }
 
     .nav {
-        align-items: flex-start;
-        flex-direction: column;
+        align-items: center;
         padding: var(--nm-space-4) 0;
     }
 
-    .navActions,
     .joinForm,
     .lastRoomPanel,
     .sideColumn {
@@ -389,7 +405,6 @@
         grid-template-columns: 1fr;
     }
 
-    .navButton,
     .joinButton,
     .rejoinButton,
     .secondaryButton {
@@ -402,18 +417,19 @@
     }
 
     .intro {
-        gap: var(--nm-space-1);
-        padding-bottom: 0;
+        align-items: flex-start;
+        flex-direction: column;
+        gap: var(--nm-space-3);
     }
 
     .intro h1 {
-        font-size: clamp(28px, 8.8vw, 36px);
+        font-size: 30px;
     }
 
     .joinPanel,
     .lastRoomPanel,
     .recentPanel,
-    .readinessPanel {
+    .profilePanel {
         padding: var(--nm-space-4);
     }
 
@@ -423,11 +439,10 @@
         gap: var(--nm-space-2);
     }
 
-    .roomItem {
-        grid-template-columns: 1fr;
-    }
-
-    .roomItem button {
-        width: 100%;
-    }
+    .joinHint { grid-row: 2; }
+    .accountName { display: none; }
+    .navButton { padding-inline: 10px; }
+    .settings { padding-top: 24px; }
+    .settingsActions button { width: auto; }
+    .panelHeader { flex-direction: row; align-items: center; }
 }

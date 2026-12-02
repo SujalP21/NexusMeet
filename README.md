@@ -6,6 +6,8 @@ The product experience has been refined into a calm, premium collaboration inter
 
 ## Preview
 
+[Open the live demo](https://nexusmeet-delta.vercel.app/)
+
 ### Landing page
 
 ![NexusMeet landing page](frontend/screenshots/landing_page.png)
@@ -13,6 +15,12 @@ The product experience has been refined into a calm, premium collaboration inter
 ### Authentication
 
 ![NexusMeet authentication page](frontend/screenshots/AuthPage.png)
+
+### Meeting walkthrough
+
+![Two guests joining a room and exchanging messages](frontend/screenshots/meeting-demo.gif)
+
+The walkthrough uses two browser sessions with simulated cameras and microphones.
 
 ## Highlights
 
@@ -22,7 +30,9 @@ The product experience has been refined into a calm, premium collaboration inter
 - Reliable real-time signaling and chat through Socket.IO.
 - Screen sharing with restore-to-camera behavior after presenting.
 - Account login and registration with secure password hashing.
-- Meeting history for returning to previous rooms.
+- A dedicated profile page for editing the display name used in the meeting lobby.
+- Meeting history for returning to recent rooms and opening saved recaps.
+- Shared notes, decisions, and next steps for participants in the same call.
 - Polished responsive UI across landing, auth, dashboard, history, and meeting pages.
 
 ## Product Experience
@@ -31,9 +41,27 @@ NexusMeet focuses on keeping the meeting interface quiet and useful:
 
 - The meeting room centers participants first, with metadata kept compact.
 - Waiting states help solo users share the room code without clutter.
-- Participant tiles show clear identity and media status.
+- Participant tiles show the sender's mic and camera status. Initials replace the camera feed when video is off, without hiding a screen share.
 - The control dock keeps mic, camera, share, chat, participants, and leave actions close at hand.
-- Dashboard and history pages support quick return flows for everyday use.
+- The dashboard keeps start, join, and rejoin actions together. The account menu opens profile settings; a lobby nickname applies only to the current call.
+- Chat and Notes share one panel. Notes stay in the active room unless a signed-in participant explicitly saves a personal copy to **History > Saved recaps**. Saving again updates that copy without recording or transcribing the meeting.
+
+### How a call works
+
+```mermaid
+flowchart LR
+    A["Guest A"] <-->|"Signaling, roster, chat"| S["Socket.IO server"]
+    B["Guest B"] <-->|"Signaling, roster, chat"| S
+    A <-->|"Direct WebRTC media"| B
+    A <-->|"Relayed media when needed"| T["TURN server"]
+    T <--> B
+    A -->|"Account and history requests"| API["Express API"]
+    API --> DB["MongoDB"]
+```
+
+Each guest meeting starts with a random room ID. The invite and room code resolve to the same room, including when a link carries tracking parameters. Membership comes from the signaling server, so guests can participate in chat with their devices disabled. Signaling is limited to room members. The server retains up to 100 chat messages per active room in memory and discards them when the last guest leaves.
+
+Media uses a peer connection per participant pair. This design suits small meetings. Room state currently lives in one signaling process. A server restart ends the in-memory room history.
 
 ## Tech Stack
 
@@ -80,7 +108,7 @@ NexusMeet focuses on keeping the meeting interface quiet and useful:
 
 ### Prerequisites
 
-- Node.js 18 or newer
+- Node.js 22 (used in CI)
 - npm
 - MongoDB, either local or hosted with MongoDB Atlas
 
@@ -113,11 +141,7 @@ cd frontend
 npm install
 ```
 
-For local development, confirm `frontend/src/environment.js` points to:
-
-```js
-http://localhost:8000
-```
+The frontend defaults to `http://localhost:8000`. Set `REACT_APP_SERVER_URL` before building for a hosted backend. Camera and microphone access require HTTPS or localhost.
 
 Start the frontend:
 
@@ -126,6 +150,12 @@ npm start
 ```
 
 The frontend runs on `http://localhost:3000`.
+
+### Deployment notes
+
+Deploy the frontend and backend together. Configure the frontend host to serve `index.html` for direct room and profile links. Sign in again after upgrading from the older token format; new sessions expire after seven days and logout revokes the current session.
+
+For calls across restrictive networks, configure `TURN_URLS` (comma-separated TURN endpoints) and `TURN_SECRET` on the backend. The signaling server issues short-lived relay credentials. Without TURN, calls require a working direct media path.
 
 ## Available Scripts
 
@@ -142,7 +172,11 @@ npm test
 ```bash
 npm run dev
 npm start
+npm test
+npm run preview
 ```
+
+For a full local preview, build the frontend first, then run `npm run preview` in `backend` and open [the local preview](http://127.0.0.1:8000/). It uses the database configured in `backend/.env`.
 
 ## API Overview
 
@@ -153,7 +187,13 @@ User routes are available under `/api/v1/users`.
 | `POST` | `/login` | Authenticate a user and return a token |
 | `POST` | `/register` | Create a new user account |
 | `POST` | `/add_to_activity` | Save a meeting to user history |
-| `GET` | `/get_all_activity?token=...` | Fetch meeting history |
+| `GET` | `/get_all_activity` | Fetch meeting history |
+| `GET` | `/profile` | Read the signed-in name and username |
+| `PATCH` | `/profile` | Update the signed-in display name |
+| `GET` | `/recaps` | Read personal saved recaps |
+| `POST` | `/logout` | Revoke the current session |
+
+All routes except login and registration require `Authorization: Bearer <token>`. Passwords are hashed with bcrypt, and only the digest of a session token is stored.
 
 ## Socket Events
 
@@ -164,6 +204,10 @@ User routes are available under `/api/v1/users`.
 | `user-left` | Notify clients when a participant leaves |
 | `signal` | Exchange WebRTC SDP and ICE messages |
 | `chat-message` | Send and receive in-room chat messages |
+| `ice-config` | Provide ICE server settings to a joining participant |
+| `media-change`, `room-media`, `participant-media` | Keep mic, camera, and presentation status in sync |
+| `notes-change`, `notes-board` | Update and synchronize the room's shared notes |
+| `notes-save` | Save a personal snapshot of the current board |
 
 ## Build Verification
 
@@ -173,6 +217,17 @@ The frontend production build can be verified with:
 cd frontend
 npm run build
 ```
+
+Run `npm test` in `backend` for the account and recap checks. In `frontend`, run `npm test -- --watchAll=false --runInBand` for the React tests.
+
+For the browser suite, set `REACT_APP_SERVER_URL` to `http://127.0.0.1:8000` before building the frontend. Stop any local server on port 8000, then run from `frontend`:
+
+```bash
+npx playwright install chromium
+npx playwright test
+```
+
+The suite starts an isolated signaling server and uses simulated media; it does not need a MongoDB account. GitHub Actions runs these checks on pushes and pull requests. The relay-only test runs when `TURN_URLS` and `TURN_SECRET` are exported. Before a public release, also check a real call between Wi-Fi and cellular devices.
 
 ## License
 
